@@ -1,0 +1,148 @@
+---
+title: "L'insertion professionnelle des diplômés de master (promotions 2010 à 2020)"
+subtitle: "Note d'analyse"
+output:
+  github_document:
+    fig_width: 8
+    fig_height: 4.2
+    dev: png
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, dpi = 120)
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+```{r donnees}
+library(dplyr)
+source("R/donnees.R")
+source("R/graphiques.R")
+d <- readRDS(CHEMIN_RDS)
+
+# Valeur nationale à 30 mois pour un domaine ou une discipline
+nat <- function(code, an, col = "taux_insertion") {
+  d |> filter(national, mois == 30, code_discipline == code, annee == an) |> pull(.data[[col]])
+}
+etab <- function(nom, code, an, col = "taux_insertion") {
+  d |> filter(etablissement == nom, mois == 30, code_discipline == code, annee == an) |>
+    pull(.data[[col]])
+}
+fr  <- function(x) format(round(x), big.mark = "\u00a0", trim = TRUE)
+pts <- function(x) paste0(ifelse(x > 0, "+", ""), round(x), " point", ifelse(abs(round(x)) > 1, "s", ""))
+
+disc_2020 <- d |>
+  filter(national, mois == 30, annee == 2020, code_discipline %in% CODES_DISCIPLINE)
+haut <- disc_2020 |> slice_max(salaire_net_median, n = 1, with_ties = FALSE)
+bas  <- disc_2020 |> slice_min(salaire_net_median, n = 1, with_ties = FALSE)
+ins_max <- disc_2020 |> slice_max(taux_insertion, n = 1, with_ties = FALSE)
+ins_min <- disc_2020 |> slice_min(taux_insertion, n = 1, with_ties = FALSE)
+
+SU <- "Sorbonne Université"
+su_sts <- d |>
+  filter(etablissement %in% c(SU, NATIONAL), mois == 30, code_discipline == "disc12",
+         annee %in% 2015:2019) |>
+  group_by(national) |>
+  summarise(salaire = mean(salaire_net_median), cadre = mean(pct_cadre),
+            insertion = mean(taux_insertion))
+ecart_salaire <- su_sts$salaire[!su_sts$national] - su_sts$salaire[su_sts$national]
+ecart_cadre   <- su_sts$cadre[!su_sts$national]   - su_sts$cadre[su_sts$national]
+ecart_ins     <- su_sts$insertion[!su_sts$national] - su_sts$insertion[su_sts$national]
+```
+
+**Champ :** diplômés de master des universités françaises, interrogés 30 mois après leur
+diplôme. **Source :** MESR-SIES, enquête nationale d'insertion professionnelle, données
+ouvertes (Licence Ouverte 2.0). Tous les chiffres de cette note sont recalculés à partir
+des données par le code du projet.
+
+## Synthèse
+
+1. **L'insertion des diplômés de master est élevée et progresse.** Pour la promotion 2020,
+   le taux d'insertion à 30 mois va de `r nat("disc06", 2020)` % en lettres, langues et arts
+   à `r nat("disc18", 2020)` % pour les masters enseignement. Depuis 2011, il a gagné
+   `r pts(nat("disc07", 2020) - nat("disc07", 2011))` en sciences humaines et sociales et
+   `r pts(nat("disc12", 2020) - nat("disc12", 2011))` en sciences, technologies et santé.
+2. **La crise sanitaire a laissé une trace nette, mais passagère.** Les diplômés 2018,
+   interrogés en décembre 2020, ont vu leur taux d'insertion reculer dans tous les domaines
+   sauf l'enseignement : `r pts(nat("disc06", 2018) - nat("disc06", 2017))` en lettres,
+   langues et arts, `r pts(nat("disc07", 2018) - nat("disc07", 2017))` en sciences humaines
+   et sociales. La promotion suivante retrouve, voire dépasse, les niveaux d'avant crise.
+3. **Les écarts entre disciplines portent davantage sur la qualité de l'emploi que sur
+   l'accès à l'emploi.** En 2020, le taux d'insertion varie de `r ins_min$taux_insertion` %
+   (`r tolower(ins_min$discipline)`) à `r ins_max$taux_insertion` %
+   (`r tolower(ins_max$discipline)`), mais le salaire net médian va de
+   `r fr(bas$salaire_net_median)` € (`r tolower(bas$discipline)`) à
+   `r fr(haut$salaire_net_median)` € (`r tolower(haut$discipline)`), soit un écart de
+   `r fr(haut$salaire_net_median - bas$salaire_net_median)` € par mois.
+4. **À Sorbonne Université, les diplômés en sciences accèdent à des emplois plus qualifiés.**
+   Sur les promotions 2015 à 2019, en sciences, technologies et santé, leur taux d'insertion
+   est équivalent à la moyenne nationale (écart moyen de `r format(round(ecart_ins, 1), decimal.mark = ",")` point), mais
+   leur salaire médian est supérieur de `r fr(ecart_salaire)` € et la part d'emplois cadres
+   de `r round(ecart_cadre)` points.
+
+## L'insertion progresse dans tous les domaines
+
+```{r fig-evolution}
+evolution_domaines(d, "Taux d'insertion", 30)
+```
+
+Les masters enseignement se distinguent par une insertion quasi totale, sans doute liée
+aux recrutements de l'Éducation nationale. Les lettres, langues et arts et les sciences
+humaines et sociales progressent, mais restent en retrait de
+`r nat("disc01", 2020) - nat("disc06", 2020)` et `r nat("disc01", 2020) - nat("disc07", 2020)`
+points par rapport au droit, à l'économie et à la gestion en 2020, un écart stable depuis
+2010.
+
+## Des salaires très différents selon la discipline
+
+```{r fig-salaires, fig.height = 5}
+disciplines_nationales(d, "Salaire net médian (temps plein)", 2020, 30)
+```
+
+Les disciplines les mieux rémunérées (informatique, gestion, sciences fondamentales et de
+l'ingénieur) sont aussi parmi celles où la part d'emplois stables est la plus élevée.
+La hiérarchie des salaires est donc plus marquée que celle des taux d'insertion : ce
+dernier indicateur, pris seul, donne une vision incomplète de la réussite professionnelle.
+
+## Sorbonne Université : un positionnement à lire avec prudence
+
+```{r tab-su}
+d |>
+  filter(etablissement %in% c(SU, NATIONAL), mois == 30, code_discipline == "disc12",
+         annee >= 2015) |>
+  mutate(qui = if_else(national, "France", "SU")) |>
+  select(annee, qui, taux_insertion, salaire_net_median, pct_cadre, nb_reponses) |>
+  tidyr::pivot_wider(names_from = qui,
+                     values_from = c(taux_insertion, salaire_net_median, pct_cadre, nb_reponses)) |>
+  arrange(annee) |>
+  transmute(`Promotion` = as.character(annee),
+            `Insertion SU (%)` = taux_insertion_SU, `Insertion France (%)` = taux_insertion_France,
+            `Salaire SU (€)` = salaire_net_median_SU, `Salaire France (€)` = salaire_net_median_France,
+            `Cadres SU (%)` = pct_cadre_SU, `Cadres France (%)` = pct_cadre_France,
+            `Réponses SU` = nb_reponses_SU) |>
+  knitr::kable(format.args = list(big.mark = " "))
+```
+
+*Sciences, technologies et santé, situation à 30 mois.*
+
+Pour la promotion 2020, le ministère signale les résultats de Sorbonne Université comme
+**fragiles** (taux de réponse inférieur à 50 %), et le nombre de répondants en sciences
+passe de `r etab(SU, "disc12", 2019, "nb_reponses")` à
+`r etab(SU, "disc12", 2020, "nb_reponses")`. Le recul apparent du taux d'insertion en 2020
+(`r etab(SU, "disc12", 2020)` % contre `r nat("disc12", 2020)` % au niveau national) ne doit
+donc pas être surinterprété. Les comparaisons entre établissements doivent aussi tenir
+compte du contexte économique régional et de la composition des formations.
+
+## Pistes pour le pilotage
+
+- **Améliorer le taux de réponse aux enquêtes** : c'est la condition pour que les résultats
+  de l'établissement soient diffusés et interprétables, discipline par discipline.
+- **Suivre plusieurs indicateurs ensemble** (insertion, salaire, emplois cadres et stables),
+  plutôt que le seul taux d'insertion.
+- **Compléter l'enquête par les données administratives** du dispositif InserSup du
+  ministère, qui réduisent fortement la non-réponse.
+
+---
+
+*Méthode : valeurs « ns » et « nd » traitées comme manquantes ; lignes « Ensemble »
+(domaines) jamais additionnées aux disciplines ; contrôles d'absence de doublons et de
+bornes des taux. Code : `notes/note_analyse.Rmd`.*
